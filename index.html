@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="vi" class="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Gate • Mã truy cập</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, Helvetica, Arial, sans-serif;
+      background: #f5f5f7;
+      color: #111;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+
+    #gate {
+      max-width: 400px;
+      width: 100%;
+      text-align: center;
+      padding: 20px;
+    }
+
+    h1 { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+    p { margin: 4px 0; color: #555; }
+    #countdown1 { margin: 10px 0; font-weight: 500; }
+
+    /* iPhone style dots */
+    #dots { display: flex; justify-content: center; gap: 12px; margin: 20px 0; }
+    .dot { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #aaa; background: transparent; transition: 0.2s; }
+    .dot.filled { background: #111; border-color: #111; }
+
+    /* iOS-like numpad */
+    #numpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; justify-content: center; margin-top: 16px; }
+    .num {
+      background: #fff; border: none; border-radius: 50%; width: 80px; height: 80px;
+      font-size: 24px; font-weight: 500; box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      cursor: pointer; transition: background 0.15s, transform 0.1s;
+    }
+    .num:active { background: #e5e5ea; transform: scale(0.96); }
+    .num.primary { background: #4caf50; color: #fff; }
+    .num.primary:active { background: #45a049; }
+
+    #msg { margin-top: 12px; color: red; min-height: 20px; font-weight: 500; }
+
+    .code-unlock { margin-top: 15px; display: flex; gap: 6px; }
+    .code-unlock input { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #ccc; font-size: 16px; }
+    .code-unlock button { background: #4caf50; color: #fff; border: none; border-radius: 8px; padding: 10px 14px; cursor: pointer; font-weight: 500; }
+    .code-unlock button:active { background: #45a049; }
+  </style>
+</head>
+<body>
+  <section id="gate">
+    <p>Đến đúng <strong>22/09</strong> trang sẽ tự mở. Hoặc nhập mã để vào ngay:</p>
+    <p id="countdown1">⏳ Đang đếm ngược...</p>
+
+    <div id="dots">
+      <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+      <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+    </div>
+
+    <div id="numpad">
+      <button class="num" data-k="1">1</button>
+      <button class="num" data-k="2">2</button>
+      <button class="num" data-k="3">3</button>
+      <button class="num" data-k="4">4</button>
+      <button class="num" data-k="5">5</button>
+      <button class="num" data-k="6">6</button>
+      <button class="num" data-k="7">7</button>
+      <button class="num" data-k="8">8</button>
+      <button class="num" data-k="9">9</button>
+      <button class="num" data-k="back">⌫</button>
+      <button class="num" data-k="0">0</button>
+      <button class="num primary" data-k="ok">✔</button>
+    </div>
+
+    <p id="msg"></p>
+
+    <div class="code-unlock">
+      <input id="codeInput" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="Nhập mã 6 số" />
+      <button id="btnApply">OK</button>
+    </div>
+  </section>
+
+  <script>
+    (function(){
+      const CODE_LENGTH = 6;
+      const VALID_CODE = "258406";
+      const REDIRECT_URL = "#unlocked";
+      const MAX_ATTEMPTS = 5;
+      const LOCK_TIME = 60000; // 1 phút khóa
+      let attempts = parseInt(localStorage.getItem('attempts')||'0',10);
+      let lockedUntil = parseInt(localStorage.getItem('lockedUntil')||'0',10);
+
+      const dots = Array.from(document.querySelectorAll('.dot'));
+      const msg = document.getElementById('msg');
+      const numpad = document.getElementById('numpad');
+      const inp = document.getElementById('codeInput');
+      const btnApply = document.getElementById('btnApply');
+      const countdown = document.getElementById('countdown1');
+      let buffer = '';
+
+      function fillDots() {
+        dots.forEach((d,i)=> d.classList.toggle('filled', i < buffer.length));
+      }
+      function setMsg(text, color='red') { msg.textContent = text; msg.style.color = color; }
+      function clearMsg(){ msg.textContent = ''; }
+      function success(){ setMsg('✅ Thành công!', 'green'); }
+
+      function lockFor(ms){
+        lockedUntil = Date.now() + ms;
+        localStorage.setItem('lockedUntil', lockedUntil);
+        updateLockCountdown();
+      }
+
+      function updateLockCountdown(){
+        const remain = lockedUntil - Date.now();
+        if (remain <= 0) {
+          lockedUntil = 0;
+          attempts = 0;
+          localStorage.setItem('attempts','0');
+          localStorage.setItem('lockedUntil','0');
+          setMsg('Bạn có thể thử lại.', 'green');
+          return;
+        }
+        const sec = Math.ceil(remain/1000);
+        setMsg(`🚫 Tạm khóa. Thử lại sau ${sec}s.`);
+        setTimeout(updateLockCountdown,1000);
+      }
+
+      function submit(){
+        if (Date.now() < lockedUntil) {
+          updateLockCountdown();
+          buffer=''; fillDots();
+          return;
+        }
+        if (buffer.length !== CODE_LENGTH) return;
+        if (buffer === VALID_CODE) {
+          success();
+          localStorage.setItem('attempts','0');
+          localStorage.setItem('lockedUntil','0');
+          setTimeout(()=> location.href = REDIRECT_URL, 500);
+        } else {
+          attempts++;
+          localStorage.setItem('attempts', String(attempts));
+          if (attempts >= MAX_ATTEMPTS) {
+            lockFor(LOCK_TIME);
+          } else {
+            setMsg(`Sai mã. Còn ${MAX_ATTEMPTS - attempts} lần thử.`);
+          }
+        }
+        buffer = '';
+        fillDots();
+      }
+
+      numpad.addEventListener('click', e=>{
+        const k = e.target.dataset.k;
+        if (!k) return;
+        if (k === 'back') { buffer = buffer.slice(0,-1); fillDots(); return; }
+        if (k === 'ok') { submit(); return; }
+        if (/^\d$/.test(k)) {
+          if (buffer.length < CODE_LENGTH) {
+            buffer += k;
+            fillDots();
+            if (buffer.length === CODE_LENGTH) submit();
+          }
+        }
+      });
+
+      btnApply.addEventListener('click', ()=>{
+        buffer = inp.value.replace(/\D/g,'').slice(0,CODE_LENGTH);
+        fillDots();
+        submit();
+      });
+      inp.addEventListener('input', ()=>{
+        buffer = inp.value.replace(/\D/g,'').slice(0,CODE_LENGTH);
+        fillDots();
+      });
+
+      // Countdown đến ngày mở tự động
+      const now = new Date();
+      const y = now.getFullYear();
+      const unlockDate = new Date(y, 8, 22, 0, 0, 0);
+      if (now > unlockDate) unlockDate.setFullYear(y + 1);
+      function tick(){
+        const now = new Date();
+        const ms = unlockDate - now;
+        if (ms <= 0) { countdown.textContent = '🎉 Đến giờ!'; location.href = REDIRECT_URL; return; }
+        const s = Math.floor(ms/1000);
+        const d = Math.floor(s/86400);
+        const h = Math.floor((s%86400)/3600);
+        const m = Math.floor((s%3600)/60);
+        const sec = s%60;
+        countdown.textContent = `⏳ Còn ${d} ngày ${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')}:${sec.toString().padStart(2,'0')}`;
+        setTimeout(tick,1000);
+      }
+      tick();
+
+      if (Date.now() < lockedUntil) updateLockCountdown();
+    })();
+  </script>
+</body>
+</html>
