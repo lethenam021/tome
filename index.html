@@ -2,7 +2,7 @@
 <html lang="vi" class="light">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
   <title>Gate • Mã truy cập</title>
   <style>
     body {
@@ -14,6 +14,11 @@
       justify-content: center;
       align-items: center;
       height: 100vh;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      -ms-user-select: none;
+      user-select: none;
     }
 
     #gate {
@@ -38,10 +43,13 @@
       background: #fff; border: none; border-radius: 50%; width: 80px; height: 80px;
       font-size: 24px; font-weight: 500; box-shadow: 0 1px 3px rgba(0,0,0,0.1);
       cursor: pointer; transition: background 0.15s, transform 0.1s;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
     }
     .num:active { background: #e5e5ea; transform: scale(0.96); }
     .num.primary { background: #4caf50; color: #fff; }
     .num.primary:active { background: #45a049; }
+    .num[disabled] { opacity: .4; pointer-events: none; }
 
     #msg { margin-top: 12px; color: red; min-height: 20px; font-weight: 500; }
 
@@ -49,10 +57,20 @@
     .code-unlock input { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #ccc; font-size: 16px; }
     .code-unlock button { background: #4caf50; color: #fff; border: none; border-radius: 8px; padding: 10px 14px; cursor: pointer; font-weight: 500; }
     .code-unlock button:active { background: #45a049; }
+    .code-unlock input[disabled], .code-unlock button[disabled] { opacity:.4; pointer-events:none; }
+  
+    /* Prevent selection/highlight & handle locked state */
+    * { -webkit-tap-highlight-color: transparent; }
+    body, #gate, .num, .code-unlock input, .code-unlock button { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    .num[disabled] { opacity: .5; pointer-events: none; }
+    .code-unlock input[disabled], .code-unlock button[disabled] { opacity: .5; pointer-events: none; }
+    .locked .num { pointer-events: none; }
+    .locked .num:active { transform: none !important; }
   </style>
 </head>
 <body>
   <section id="gate">
+    <h1>Nhập mã để vào</h1>
     <p>Đến đúng <strong>22/09</strong> trang sẽ tự mở. Hoặc nhập mã để vào ngay:</p>
     <p id="countdown1">⏳ Đang đếm ngược...</p>
 
@@ -102,16 +120,21 @@
       const countdown = document.getElementById('countdown1');
       let buffer = '';
 
-      function fillDots() {
-        dots.forEach((d,i)=> d.classList.toggle('filled', i < buffer.length));
-      }
+      function fillDots() { dots.forEach((d,i)=> d.classList.toggle('filled', i < buffer.length)); }
       function setMsg(text, color='red') { msg.textContent = text; msg.style.color = color; }
       function clearMsg(){ msg.textContent = ''; }
       function success(){ setMsg('✅ Thành công!', 'green'); }
 
+      function disableInputs(disabled){
+        document.querySelectorAll('.num').forEach(b=> b.disabled = disabled);
+        inp.disabled = disabled;
+        btnApply.disabled = disabled;
+      }
+
       function lockFor(ms){
         lockedUntil = Date.now() + ms;
         localStorage.setItem('lockedUntil', lockedUntil);
+        disableInputs(true);
         updateLockCountdown();
       }
 
@@ -122,6 +145,7 @@
           attempts = 0;
           localStorage.setItem('attempts','0');
           localStorage.setItem('lockedUntil','0');
+          disableInputs(false);
           setMsg('Bạn có thể thử lại.', 'green');
           return;
         }
@@ -156,6 +180,7 @@
       }
 
       numpad.addEventListener('click', e=>{
+        if (Date.now() < lockedUntil) { updateLockCountdown(); return; }
         const k = e.target.dataset.k;
         if (!k) return;
         if (k === 'back') { buffer = buffer.slice(0,-1); fillDots(); return; }
@@ -170,11 +195,13 @@
       });
 
       btnApply.addEventListener('click', ()=>{
+        if (Date.now() < lockedUntil) { updateLockCountdown(); return; }
         buffer = inp.value.replace(/\D/g,'').slice(0,CODE_LENGTH);
         fillDots();
         submit();
       });
       inp.addEventListener('input', ()=>{
+        if (Date.now() < lockedUntil) { inp.value=''; return; }
         buffer = inp.value.replace(/\D/g,'').slice(0,CODE_LENGTH);
         fillDots();
       });
@@ -198,7 +225,45 @@
       }
       tick();
 
-      if (Date.now() < lockedUntil) updateLockCountdown();
+      if (Date.now() < lockedUntil) { disableInputs(true); updateLockCountdown(); }
+    })();
+  </script>
+  <script>
+    // Patch: prevent iOS double‑tap zoom and hard-disable input when locked
+    (function(){
+      // 1) Prevent double-tap zoom
+      var lastTouchEnd = 0;
+      document.addEventListener('touchend', function(e){
+        var now = Date.now();
+        if (now - lastTouchEnd <= 300) { e.preventDefault(); }
+        lastTouchEnd = now;
+      }, {passive:false});
+
+      // 2) Enforce visual/interaction lock based on localStorage set by main script
+      var gate = document.getElementById('gate');
+      var numpad = document.getElementById('numpad');
+      var inp = document.getElementById('codeInput');
+      var btn = document.getElementById('btnApply');
+      function setDisabled(disabled){
+        if (!numpad) return;
+        var btns = numpad.querySelectorAll('.num');
+        for (var i=0;i<btns.length;i++){ btns[i].disabled = disabled; }
+        if (inp) inp.disabled = disabled;
+        if (btn) btn.disabled = disabled;
+        if (gate) gate.classList.toggle('locked', disabled);
+      }
+      function isLocked(){
+        var until = parseInt(localStorage.getItem('lockedUntil')||'0',10);
+        return Date.now() < until;
+      }
+      // Capture-phase blocker so click won't reach original handler when locked
+      if (numpad){
+        numpad.addEventListener('click', function(e){
+          if (isLocked()) { e.stopImmediatePropagation(); e.preventDefault(); }
+        }, true);
+      }
+      function loop(){ setDisabled(isLocked()); requestAnimationFrame(loop); }
+      loop();
     })();
   </script>
 </body>
